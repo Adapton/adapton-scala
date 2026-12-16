@@ -71,8 +71,13 @@ final class Engine(logging: Boolean = false):
     e.dirty = dirty
     event(if dirty then "edgeSignaled" else "edgeAligned", "edgeId" -> e.id)
     recordEdge(e)
+  // Scala universal equality widens numbers, so 1 == 1L even when a
+  // downstream computation distinguishes their runtime types.
+  private def same(a: Any, b: Any): Boolean =
+    java.util.Objects.equals(a.asInstanceOf[AnyRef], b.asInstanceOf[AnyRef])
+
   private def holds(e: Edge, n: Node) =
-    (e.kind == "put" && e.seen == n.key) || (e.kind == "get" && e.seen == e.project(n.key))
+    (e.kind == "put" && same(e.seen,n.key)) || (e.kind == "get" && same(e.seen,e.project(n.key)))
 
   // Scan siblings in insertion order, then visit affected parents in reverse.
   private def signal(n: Node): Unit =
@@ -93,11 +98,11 @@ final class Engine(logging: Boolean = false):
     clock += 1
     val old = nodes.get(x)
     require(old.forall(_.body.isDefined == body.isDefined), s"Conflicting kinds for $x")
-    val changed = old.forall(_.key != key)
+    val changed = old.forall(n => !same(n.key,key))
     if changed then
       old.foreach { prev =>
         require(!frames.contains(prev), s"Active thunk $x")
-        require(!readers(x).exists(e => e.kind == "put" && e.seen != key && frames.exists(_.id == e.src)),
+        require(!readers(x).exists(e => e.kind == "put" && !same(e.seen,key) && frames.exists(_.id == e.src)),
           s"Conflicting writes to $x")
         if !logging then unlink(prev)
       }
@@ -158,7 +163,7 @@ final class Engine(logging: Boolean = false):
           val child = nodes(e.dst.name)
           if e.kind == "force" then
             val before = e.seen
-            if demand(child,Some(e)) != before || child.dirty then return false
+            if !same(demand(child,Some(e)),before) || child.dirty then return false
           else if !holds(e,child) then return false
           mark(e,false)
     true

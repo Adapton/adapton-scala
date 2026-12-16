@@ -66,6 +66,14 @@ object Driver:
       assert(g.force(view) == 0 && runs == 1 && g.counts(4) == 1)
       g.put(x,(5,"b"))
       assert(g.force(view) == 1 && runs == 2 && g.counts(4) == 3)
+      val numeric = g.cell[AnyVal]("numeric",1)
+      val child = g.thunk("number",numeric)(g.get(numeric))
+      val isLong = g.thunk("type",child)(g.force(child).isInstanceOf[Long])
+      assert(!g.force(isLong))
+      g.put(numeric,1L)
+      assert(g.force(isLong))
+      assert(g.memo("numericKey",1)("int") == "int")
+      assert(g.memo("numericKey",1L)("long") == "long")
       assert(scala.util.Try(g.memo("bad",0){ g.cell("a",1); g.cell("a",2) }).isFailure)
 
   def typecheck(g: Engine, ex: Value): Unit =

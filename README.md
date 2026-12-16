@@ -14,6 +14,9 @@ assert(g.force(odd))
 Use one synchronous graph per computation. Cell and Thunk types are path
 dependent on the engine. Keep the type of each name fixed, including type
 arguments erased on the JVM. Use immutable values with meaningful equality.
+The engine compares boxed values with Java Objects.equals, distinguishing
+Int and Long. Composite keys must implement equality for all distinctions
+observed by their bodies.
 Equal keys under the same thunk name must imply interchangeable bodies.
 Include changing captures in the key. Use getAt for projected reads and
 reserve peek for observers outside the graph. Discard a graph after a failed
