@@ -22,8 +22,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: VirtusLab/scala-cli-setup@v1
+      - name: Install Scala CLI without sbt
+        run: |
+          curl -fsSL --retry 3 https://github.com/VirtusLab/scala-cli/releases/download/v1.19.0/scala-cli-x86_64-pc-linux.gz |
+            gzip -d > "$RUNNER_TEMP/scala-cli"
+          chmod +x "$RUNNER_TEMP/scala-cli"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - working-directory: self
+        env:
+          COURSIER_REPOSITORIES: https://maven-central.storage-download.googleapis.com/maven2|https://repo.maven.apache.org/maven2
         shell: bash
         run: |
           scala-cli --power package src tests --assembly -o driver --server=false
