@@ -22,6 +22,18 @@ Include changing captures in the key. Use getAt for projected reads and
 reserve peek for observers outside the graph. Discard a graph after a failed
 evaluation. History mode retains records for the lifetime of the graph.
 
+## Install v0.1.0
+
+This release targets [Adapton consensus v4](https://github.com/Adapton/adapton-consensus/tree/v4).
+
+Use the tagged source with Scala CLI. The source directives select Scala
+and the ujson dependency.
+
+```sh
+git clone --branch v0.1.0 --depth 1 https://github.com/Adapton/adapton-scala.git adapton-scala
+scala-cli run adapton-scala/src Main.scala
+```
+
 ## Crossover plots
 
 For 32,768 values and 16 edits, the DCG ran 2.73× as fast as repeated sorting for **full output**
