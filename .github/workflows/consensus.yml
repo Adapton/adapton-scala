@@ -22,10 +22,35 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: VirtusLab/scala-cli-setup@v1
+      - name: Install Scala CLI without sbt
+        run: |
+          curl -fsSL --retry 3 https://github.com/VirtusLab/scala-cli/releases/download/v1.19.0/scala-cli-x86_64-pc-linux.gz |
+            gzip -d > "$RUNNER_TEMP/scala-cli"
+          chmod +x "$RUNNER_TEMP/scala-cli"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - working-directory: self
+        env:
+          COURSIER_REPOSITORIES: https://maven-central.storage-download.googleapis.com/maven2|https://repo.maven.apache.org/maven2
         shell: bash
         run: |
           scala-cli --power package src tests --assembly -o driver --server=false
           ./driver
           python3 tests/check.py ./driver ../consensus | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(cat ../consensus/standard/VERSION)" = 4
+          scala-cli --power package src publish.scala --library -o "$RUNNER_TEMP/adapton.jar" --server=false
+  tag:
+    needs: consensus
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event.before == '5ada0cfb1477e6c8237b2d5ab8d73a3f7b3c9c3d' &&
+      startsWith(github.event.head_commit.message, 'Release v0.1.0 for consensus v4')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create v0.1.0 on the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref=refs/tags/v0.1.0 -f sha="$GITHUB_SHA"
