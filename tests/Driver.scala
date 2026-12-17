@@ -42,6 +42,7 @@ object Driver:
 
   def main(args: Array[String]): Unit =
     if args.isEmpty then checks()
+    else if args.head == "--portable" then args.tail.foreach(d => Portable.run(Path.of(d)))
     else
       val ex = ujson.read(args(0))
       val g = Engine(true)

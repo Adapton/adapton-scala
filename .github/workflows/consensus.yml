@@ -1,5 +1,11 @@
 name: Scala
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png']
+  pull_request:
+    paths-ignore: ['**/*.md', '**/*.svg', '**/*.png']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -36,7 +42,7 @@ jobs:
           scala-cli --power package src tests --assembly -o driver --server=false
           ./driver
           python3 tests/check.py ./driver ../consensus | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$(cat ../consensus/standard/VERSION)" = 4
+          test "$(cat ../consensus/standard/VERSION)" = 6
           scala-cli --power package src publish.scala --library -o "$RUNNER_TEMP/adapton.jar" --server=false
   tag:
     needs: consensus
