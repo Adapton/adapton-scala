@@ -31,6 +31,7 @@ final class Engine(logging: Boolean = false):
   private val totals = Array.fill(6)(0)
   def counts = totals.toVector
   private val events, versions, edges = Arr()
+  private[adapton] def readerCount: Int = incoming.valuesIterator.map(_.size).sum
   def history = ujson.write(Obj("events" -> events, "nodes" -> versions, "edges" -> edges))
   private def event(kind: String, fields: (String, Value)*) =
     if logging then
