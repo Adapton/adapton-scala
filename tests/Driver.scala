@@ -51,6 +51,20 @@ object Driver:
       Files.writeString(Path.of(args(1)),g.history)
 
   def checks(): Unit =
+    locally {
+      val g = Engine()
+      val x = g.cell("x",0)
+      val y = g.cell("y",0)
+      val sum = g.thunk("sum",(x,y))(g.get(x) + g.get(y))
+      val root = g.thunk("root",sum)(g.force(sum))
+      require(g.force(root) == 0)
+      for i <- 1 to 100 do
+        g.put(x,i % 2)
+        require(g.force(root) == i % 2)
+        require(g.readerCount == 3)
+      g.put(y,7)
+      require(g.force(root) == 7)
+    }
     for logging <- List(false,true) do
       val g = Engine(logging)
       val x = g.cell("x",(2,"a"))
