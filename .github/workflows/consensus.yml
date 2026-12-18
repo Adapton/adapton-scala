@@ -42,7 +42,7 @@ jobs:
           scala-cli --power package src tests --assembly -o driver --server=false
           ./driver
           python3 tests/check.py ./driver ../consensus | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$(cat ../consensus/standard/VERSION)" = 6
+          test "$(cat ../consensus/standard/VERSION)" = 7
           scala-cli --power package src publish.scala --library -o "$RUNNER_TEMP/adapton.jar" --server=false
   tag:
     needs: consensus
