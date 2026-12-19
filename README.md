@@ -22,15 +22,13 @@ Include changing captures in the key. Use getAt for projected reads and
 reserve peek for observers outside the graph. Discard a graph after a failed
 evaluation. History mode retains records for the lifetime of the graph.
 
-## Install v0.1.0
+## Install from source
 
-The original release targets [Adapton consensus v4](https://github.com/Adapton/adapton-consensus/tree/v4).
-
-Use the tagged source with Scala CLI. The source directives select Scala
+Use the source with Scala CLI. The source directives select Scala
 and the ujson dependency.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/Adapton/adapton-scala.git adapton-scala
+git clone --depth 1 https://github.com/Adapton/adapton-scala.git adapton-scala
 scala-cli run adapton-scala/src Main.scala
 ```
 
@@ -65,7 +63,7 @@ crossover through edit 16. The last four columns are total milliseconds at edit 
 This [benchmark](bench/) uses a balanced merge tree with 256-value leaves.
 It follows the [Rust crossover plots](https://github.com/Adapton/adapton-rs#crossover-plots)
 in presentation. The fixed blocks and point replacements differ from report 94
-and the v4 consensus experiments. Prefix comparisons combine reduced demand
+and the shared consensus experiments. Prefix comparisons combine reduced demand
 and reuse. Only the full-output comparison asks both strategies for the same result.
 
 <details>
@@ -100,12 +98,16 @@ python3 bench/plot.py
 The plot script regenerates the SVGs and prints the replacement table rows.
 </details>
 
-## Consensus v6
+## Consensus
 
-CI checks all eight manifest experiments and 155 general-chunking histories
-covering 4,499 demands. The native engine runs the rename, scope and grid
-programs supplied by the pinned consensus checkout. The checker compares
-outputs and histories independently. Timing has no pass threshold.
+CI uses [`consensus-ref`](consensus-ref) to select the [adapton-consensus](https://github.com/Adapton/adapton-consensus) checkout.
+Run the shared experiments with that checkout to reproduce the check. The checker compares
+outputs with fresh computations and normalized DCG histories with the standard.
+Timing and crossover points are measured separately.
+
+This port is a **Secondary** member. Once the Core implementations agree on a change,
+Secondary ports can advance independently by updating their reference and rerunning the checks.
+See the [adoption process](https://github.com/Adapton/adapton-consensus/blob/main/WORKFLOW.md) and [member status](https://github.com/Adapton/adapton-consensus/blob/main/members.json).
 
 Use Scala CLI with Java 21, Python 3 and a sibling checkout of
 [adapton-consensus](https://github.com/Adapton/adapton-consensus) at the revision in `consensus-ref`.
