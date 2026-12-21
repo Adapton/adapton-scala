@@ -1,4 +1,7 @@
 # adapton-scala
+
+[Run the type checker and explore the experiment drivers](EXAMPLES.md)
+
 Demand-driven incremental computation in Scala 3.
 
 ```scala
