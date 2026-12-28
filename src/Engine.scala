@@ -6,7 +6,8 @@ import scala.collection.mutable.*
 import ujson.{Arr, Obj, Value, Null}
 
 /** A synchronous, single-owner demanded computation graph. */
-final class Engine(logging: Boolean = false):
+final class Engine(logging: Boolean = false, counting: Boolean = true):
+  private val measured = logging || counting
   final case class Cell[A](name: String)
   final case class Thunk[A](name: String)
   private case class Id(name: String, time: Int):
@@ -28,10 +29,44 @@ final class Engine(logging: Boolean = false):
   private var scope = ""
   private var clock = 0
   private var serial = 1000
-  private val totals = Array.fill(6)(0)
-  def counts = totals.toVector
+  private val totals = Array.fill(10)(0)
+  def counts = totals.take(6).toVector
+  def countsV8 = totals.toVector
+  def resetStats(): Unit = java.util.Arrays.fill(totals, 0)
   private val events, versions, edges = Arr()
-  def history = ujson.write(Obj("events" -> events, "nodes" -> versions, "edges" -> edges))
+  private var pending = Option.empty[String]
+  private val captures = Arr()
+  private case class Sample(id: Id, data: Option[Any])
+  private val prior = Map.empty[String,(Int, Map[String,Sample])]
+  def history =
+    val doc = Obj("events" -> events, "nodes" -> versions, "edges" -> edges)
+    if captures.arr.nonEmpty then doc("checkpoints") = captures
+    ujson.write(doc)
+
+  def checkpoint[A](root: Thunk[A]): Option[String] =
+    if !logging then return None
+    require(frames.isEmpty && pending.contains(root.name))
+    pending = None
+    val baseline = prior.get(root.name)
+    val rows = Arr()
+    val current = Map.empty[String,Sample]
+    for (name,n) <- nodes do
+      val old = baseline.flatMap(_._2.get(name))
+      val data = if n.body.isEmpty then Some(n.key) else n.result.map(_._2)
+      val relation = (old,data) match
+        case (_,None) => "unevaluated"
+        case (None,_) => "new"
+        case (Some(Sample(_,None)),_) => "unknown"
+        case (Some(Sample(_,Some(a))),Some(b)) => if same(a,b) then "same" else "changed"
+      current(name) = Sample(n.id,data)
+      rows.arr += Obj("before" -> old.fold[Value](Null)(_.id.json), "after" -> n.id.json,
+        "kind" -> (if n.body.isEmpty then "cell" else "result"), "relation" -> relation)
+    val endIndex = events.arr.size
+    val cp = Obj("root" -> nodes(root.name).id.json, "eventCount" -> endIndex,
+      "previousEventCount" -> baseline.fold[Value](Null)(p => ujson.Num(p._1.toDouble)), "comparisons" -> rows)
+    captures.arr += cp
+    prior(root.name) = (endIndex,current)
+    Some(ujson.write(cp))
   private def event(kind: String, fields: (String, Value)*) =
     if logging then
       val obj = Obj("metaTime" -> clock, "type" -> kind)
@@ -68,6 +103,7 @@ final class Engine(logging: Boolean = false):
     }
     n.trace.clear()
   private def mark(e: Edge, dirty: Boolean): Unit =
+    if measured && e.src != top then totals(if dirty then 6 else 7) += 1
     e.dirty = dirty
     event(if dirty then "edgeSignaled" else "edgeAligned", "edgeId" -> e.id)
     recordEdge(e)
@@ -112,7 +148,7 @@ final class Engine(logging: Boolean = false):
       event(if poke then "pokeNode" else "addNode", "nodeId" -> n.id.json)
     if !poke then
       if logging || frames.nonEmpty then event("addEdge", "edgeId" -> link(nodes(x).id,"put",key).id)
-      totals(0) += 1
+      if measured then totals(0) += 1
     if changed && old.nonEmpty then signal(nodes(x))
 
   private def qualify(x: String) = if scope.isEmpty then x else s"$scope($x)"
@@ -142,7 +178,7 @@ final class Engine(logging: Boolean = false):
     if logging || frames.nonEmpty then
       val e = link(Id(c.name,clock),"get",v,a => p(a.asInstanceOf[A]),label)
       event("addEdge","edgeId" -> e.id)
-    totals(1) += 1
+    if measured then totals(1) += 1
     v
   def thunk[A](name: String, key: Any)(f: => A): Thunk[A] =
     val t = Thunk[A](qualify(name))
@@ -151,7 +187,8 @@ final class Engine(logging: Boolean = false):
   def memo[A](name: String, key: Any)(f: => A): A = force(thunk(name,key)(f))
   def force[A](t: Thunk[A]): A =
     val v = demand(nodes(t.name),None)
-    totals(2) += 1
+    if logging && frames.isEmpty then pending = Some(t.name)
+    if measured then totals(2) += 1
     v.asInstanceOf[A]
 
   private def repair(n: Node): Boolean =
@@ -160,6 +197,7 @@ final class Engine(logging: Boolean = false):
       while it.hasNext do
         val e = it.next()
         if e.dirty then
+          if measured then totals(9) += 1
           val child = nodes(e.dst.name)
           if e.kind == "force" then
             val before = e.seen
@@ -177,15 +215,16 @@ final class Engine(logging: Boolean = false):
       case None =>
         if reuse.isEmpty then event("addEdge","edgeId" -> e.id)
         event("forceBegin","edgeId" -> e.id,"cacheMiss" -> true)
-        totals(3) += 1
+        if measured then totals(3) += 1
       case Some((t,v)) =>
         event("forceBegin","edgeId" -> e.id,"cacheHit" -> t)
         val stale = n.dirty
         if stale then event("repairBegin","nodeId" -> n.id.json)
         if !stale || repair(n) then
+          if measured && stale then totals(8) += 1
           if stale then event("repairEnd","nodeId" -> n.id.json,"outcome" -> "aligned")
           event("forceEnd","edgeId" -> e.id)
-          totals(5) += 1
+          if measured then totals(5) += 1
           return v
         unlink(n)
         val old = n.id
@@ -195,7 +234,7 @@ final class Engine(logging: Boolean = false):
         recordNode(n)
         event("addNode","nodeId" -> n.id.json)
         event("repairEnd","nodeId" -> old.json,"outcome" -> "reevaluated")
-        totals(4) += 1
+        if measured then totals(4) += 1
     val start = clock
     val outer = scope
     scope = n.space
@@ -221,3 +260,17 @@ final class Engine(logging: Boolean = false):
     event("updateEdge","edgeId" -> e.id)
     recordEdge(e)
     result
+
+  final class StandingGroup:
+    private val live = LinkedHashMap.empty[Object, () => Unit]
+    final class Observer[A] private[StandingGroup] (root: Thunk[A]):
+      def release(): Unit = { live.remove(this); () }
+      def value(): Option[A] = if live.contains(this) then Some(force(root)) else None
+
+    def observe[A](root: Thunk[A]): Observer[A] =
+      force(root)
+      val handle = new Observer(root)
+      live(handle) = () => { force(root); () }
+      handle
+
+    def stabilize(): Unit = live.valuesIterator.foreach(f => f())
