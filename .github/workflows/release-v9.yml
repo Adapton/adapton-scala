@@ -1,0 +1,91 @@
+name: Release
+on:
+  push:
+    branches: [release/publish-v0.2.0]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          github-token: ${{ github.token }}
+          run-id: 52382532208
+      - name: Verify the tested tree and publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Adapton/adapton-scala
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/runs/52382532208 | jq -e '.head_sha == "e0a11c70aa293b5f7a9506a18f273e5e650e6355" and .conclusion == "success" and .event == "pull_request"'
+          tree=$(gh api repos/$GH_REPO/commits/727aa68e837467a999c846f0647d5baea3716b18 --jq .commit.tree.sha)
+          test "$tree" = "$(gh api repos/$GH_REPO/commits/e0a11c70aa293b5f7a9506a18f273e5e650e6355 --jq .commit.tree.sha)"
+          sha256sum adapton_3-0.2.0{.jar,.pom,-javadoc.jar,-sources.jar}
+          gh release create v0.2.0 adapton_3-0.2.0{.jar,.pom,-javadoc.jar,-sources.jar} --target 727aa68e837467a999c846f0647d5baea3716b18 --title 'v0.2.0 — Standing Demand (Adapton v9)' --notes 'Observe roots, stabilize live registrations in order after edits, and release individual observers. Ordinary demand remains available throughout. Includes v8 repair counts and settled checkpoints. Built for Scala 3.3.6. The attached library, sources, Scaladoc and POM are for io.github.adapton:adapton_3:0.2.0.'
+          test "$(gh api repos/$GH_REPO/commits/v0.2.0 --jq .sha)" = "727aa68e837467a999c846f0647d5baea3716b18"
+          gh release view v0.2.0 --json assets,isDraft --jq '{draft:.isDraft,assets:[.assets[].name]}'
+  registry:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          github-token: ${{ github.token }}
+          run-id: 52382532208
+      - name: Publish to Maven Central and verify the public archive
+        shell: bash
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CENTRAL_USERNAME" || -z "$CENTRAL_PASSWORD" || -z "$GPG_PRIVATE_KEY" ]]; then
+            echo "::error::Configure CENTRAL_USERNAME, CENTRAL_PASSWORD and GPG_PRIVATE_KEY, plus GPG_PASSPHRASE for an encrypted key"
+            exit 1
+          fi
+          umask 077
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          unset GPG_PRIVATE_KEY
+          path=io/github/adapton/adapton_3/0.2.0
+          mkdir -p "$path"
+          for f in adapton_3-0.2.0{.jar,.pom,-javadoc.jar,-sources.jar}; do
+            cp "$f" "$path/"
+            md5sum "$f" | cut -d' ' -f1 > "$path/$f.md5"
+            sha1sum "$f" | cut -d' ' -f1 > "$path/$f.sha1"
+            gpg --batch --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign --output "$path/$f.asc" "$f" <<<"$GPG_PASSPHRASE"
+            gpg --verify "$path/$f.asc" "$f"
+          done
+          unset GPG_PASSPHRASE
+          zip -qr bundle.zip io
+          token=$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)
+          echo "::add-mask::$token"
+          api=https://central.sonatype.com/api/v1/publisher
+          id=$(curl -fsS -H "Authorization: Bearer $token" -F bundle=@bundle.zip "$api/upload?name=adapton_3-0.2.0&publishingType=AUTOMATIC")
+          [[ "$id" =~ ^[0-9a-fA-F-]{36}$ ]]
+          echo "Deployment $id"
+          for attempt in {1..60}; do
+            curl -fsS --retry 2 -X POST -H "Authorization: Bearer $token" "$api/status?id=$id" -o state
+            case "$(jq -r .deploymentState state)" in
+              PUBLISHED) break ;;
+              FAILED) jq .errors state; exit 1 ;;
+            esac
+            sleep 15
+          done
+          jq -e '.deploymentState == "PUBLISHED"' state
+          for f in adapton_3-0.2.0{.jar,.pom,-javadoc.jar,-sources.jar}; do
+            curl -fsSL --retry 24 --retry-all-errors --retry-delay 15 "https://repo.maven.apache.org/maven2/$path/$f" -o remote
+            cmp "$f" remote
+          done
+          echo "Verified release on Maven Central"
