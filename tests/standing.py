@@ -8,6 +8,7 @@ import tempfile
 consensus = Path(sys.argv[1]).resolve()
 windows = (consensus / 'standard/counts-v8.txt').read_text().strip().splitlines()
 scripts = json.loads((consensus / 'experiments/standing/observer.json').read_text())['scripts']
+scripts = [dict(s, mode=mode) for s in scripts for mode in ('plain', 'capture', 'span')]
 setup = """val e=Engine(true)
 val g=new e.StandingGroup
 val h=new e.StandingGroup
@@ -46,12 +47,17 @@ def replay(script, auto):
     for index, step in enumerate(script['steps']):
         op, *args = step['command']
         demands = step['demands']
+        timed = op == 'stabilize' and script['mode'] == 'span'
+        if timed:
+            g = args[0]
+            yield f'e.timed("{g}") {{'
+        prefix = '    ' if timed else ''
         if op == 'put':
             key, v = args
             yield put.format(x=names[key], v=json.dumps(v))
         elif not auto or op == 'force':
             for root, v in demands:
-                yield force.format(r=names[root], v=v)
+                yield prefix + force.format(r=names[root], v=v)
         elif op == 'observe':
             g, h, root = args
             r = names[root]
@@ -62,16 +68,19 @@ def replay(script, auto):
         elif op == 'value':
             h, = args
             if step['error'] == 'released':
-                yield f'assert({h}.value().isEmpty)'
+                yield prefix + f'assert({h}.value().isEmpty)'
             else:
                 v = demands[0][1]
                 yield f'assert({h}.value().contains({v}))'
         elif op == 'stabilize':
             g, = args
-            yield f'{g}.stabilize()'
+            yield prefix + f'{g}.stabilize()'
         else:
             raise ValueError(step)
-        if demands:
+        if timed:
+            yield '    ()'
+            yield '}'
+        if demands and script['mode'] == 'capture':
             r = names[demands[-1][0]]
             yield f'e.checkpoint({r})'
         yield f'rows += e.countsV8'
@@ -81,9 +90,10 @@ header = r"""import adapton.Engine
 @main def runStanding(): Unit = {
 """
 source = header + 'for (logging <- List(false,true)) {\n' + '\n'.join(probe()).replace('List[','List(').replace('])','))') + '\n}\n'
+source += 'locally {\n' + parity.replace("Engine(logging)", "Engine(false,false)") + '\n' + force.format(r="outer",v=0) + '\n' + 'assert(e.countsV8 == Vector.fill(10)(0))' + '\n}\n'
 for i, script in enumerate(scripts):
     for auto in (False, True):
-        source += f'val run{i}{auto} = {{\n' + '\n'.join(replay(script, auto)) + '\n(rows.result(),e.history)\n}\n'
+        source += f'def run{i}{auto} = {{\n' + '\n'.join(replay(script, auto)) + '\n(rows.result(),e.history)\n}\n'
     source += f'assert(run{i}False == run{i}True)\n'
 source += '}\n'
 with tempfile.TemporaryDirectory(dir='.') as tmp:

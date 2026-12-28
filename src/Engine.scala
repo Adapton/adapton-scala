@@ -6,7 +6,8 @@ import scala.collection.mutable.*
 import ujson.{Arr, Obj, Value, Null}
 
 /** A synchronous, single-owner demanded computation graph. */
-final class Engine(logging: Boolean = false):
+final class Engine(logging: Boolean = false, counting: Boolean = true):
+  private val measured = logging || counting
   final case class Cell[A](name: String)
   final case class Thunk[A](name: String)
   private case class Id(name: String, time: Int):
@@ -102,7 +103,7 @@ final class Engine(logging: Boolean = false):
     }
     n.trace.clear()
   private def mark(e: Edge, dirty: Boolean): Unit =
-    if e.src != top then totals(if dirty then 6 else 7) += 1
+    if measured && e.src != top then totals(if dirty then 6 else 7) += 1
     e.dirty = dirty
     event(if dirty then "edgeSignaled" else "edgeAligned", "edgeId" -> e.id)
     recordEdge(e)
@@ -147,7 +148,7 @@ final class Engine(logging: Boolean = false):
       event(if poke then "pokeNode" else "addNode", "nodeId" -> n.id.json)
     if !poke then
       if logging || frames.nonEmpty then event("addEdge", "edgeId" -> link(nodes(x).id,"put",key).id)
-      totals(0) += 1
+      if measured then totals(0) += 1
     if changed && old.nonEmpty then signal(nodes(x))
 
   private def qualify(x: String) = if scope.isEmpty then x else s"$scope($x)"
@@ -177,7 +178,7 @@ final class Engine(logging: Boolean = false):
     if logging || frames.nonEmpty then
       val e = link(Id(c.name,clock),"get",v,a => p(a.asInstanceOf[A]),label)
       event("addEdge","edgeId" -> e.id)
-    totals(1) += 1
+    if measured then totals(1) += 1
     v
   def thunk[A](name: String, key: Any)(f: => A): Thunk[A] =
     val t = Thunk[A](qualify(name))
@@ -187,7 +188,7 @@ final class Engine(logging: Boolean = false):
   def force[A](t: Thunk[A]): A =
     val v = demand(nodes(t.name),None)
     if logging && frames.isEmpty then pending = Some(t.name)
-    totals(2) += 1
+    if measured then totals(2) += 1
     v.asInstanceOf[A]
 
   private def repair(n: Node): Boolean =
@@ -196,7 +197,7 @@ final class Engine(logging: Boolean = false):
       while it.hasNext do
         val e = it.next()
         if e.dirty then
-          totals(9) += 1
+          if measured then totals(9) += 1
           val child = nodes(e.dst.name)
           if e.kind == "force" then
             val before = e.seen
@@ -214,16 +215,16 @@ final class Engine(logging: Boolean = false):
       case None =>
         if reuse.isEmpty then event("addEdge","edgeId" -> e.id)
         event("forceBegin","edgeId" -> e.id,"cacheMiss" -> true)
-        totals(3) += 1
+        if measured then totals(3) += 1
       case Some((t,v)) =>
         event("forceBegin","edgeId" -> e.id,"cacheHit" -> t)
         val stale = n.dirty
         if stale then event("repairBegin","nodeId" -> n.id.json)
         if !stale || repair(n) then
-          if stale then totals(8) += 1
+          if measured && stale then totals(8) += 1
           if stale then event("repairEnd","nodeId" -> n.id.json,"outcome" -> "aligned")
           event("forceEnd","edgeId" -> e.id)
-          totals(5) += 1
+          if measured then totals(5) += 1
           return v
         unlink(n)
         val old = n.id
@@ -233,7 +234,7 @@ final class Engine(logging: Boolean = false):
         recordNode(n)
         event("addNode","nodeId" -> n.id.json)
         event("repairEnd","nodeId" -> old.json,"outcome" -> "reevaluated")
-        totals(4) += 1
+        if measured then totals(4) += 1
     val start = clock
     val outer = scope
     scope = n.space
