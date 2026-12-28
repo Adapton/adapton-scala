@@ -24,11 +24,13 @@ evaluation. History mode retains records for the lifetime of the graph.
 
 ## Install from source
 
+Version 0.2.0 implements [Adapton standard v9](https://github.com/Adapton/adapton-consensus/blob/v9/standard/release-v9.md), including Standing Demand.
+
 Use the source with Scala CLI. The source directives select Scala
 and the ujson dependency.
 
 ```sh
-git clone --depth 1 https://github.com/Adapton/adapton-scala.git adapton-scala
+git clone --depth 1 --branch v0.2.0 https://github.com/Adapton/adapton-scala.git adapton-scala
 scala-cli run adapton-scala/src Main.scala
 ```
 
