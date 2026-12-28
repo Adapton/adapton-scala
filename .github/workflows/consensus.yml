@@ -46,20 +46,35 @@ jobs:
           python3 tests/mixed.py ../consensus
           python3 tests/check.py ./driver ../consensus | tee -a "$GITHUB_STEP_SUMMARY"
           test "$(cat ../consensus/standard/VERSION)" = 9
-          scala-cli --power package src publish.scala --library -o "$RUNNER_TEMP/adapton.jar" --server=false
-  tag:
-    needs: consensus
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      github.event.before == '5ada0cfb1477e6c8237b2d5ab8d73a3f7b3c9c3d' &&
-      startsWith(github.event.head_commit.message, 'Release v0.1.0 for consensus v4')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Create v0.1.0 on the tested commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref=refs/tags/v0.1.0 -f sha="$GITHUB_SHA"
+          repo="$RUNNER_TEMP/repository"
+          scala-cli --power publish src publish.scala --publish-repository "$repo" --server=false
+          dir="$repo/io/github/adapton/adapton_3/0.2.0"
+          base="$dir/adapton_3-0.2.0"
+          for suffix in .jar .pom -sources.jar -javadoc.jar; do test -s "$base$suffix"; done
+          mkdir -p "$RUNNER_TEMP/client"
+          cd "$RUNNER_TEMP/client"
+          cat > Client.scala <<'SCALA'
+          //> using scala "3.3.6"
+          //> using dep "io.github.adapton::adapton:0.2.0"
+          import adapton.Engine
+          @main def check(): Unit =
+            val g = Engine()
+            val x = g.cell("input", 20)
+            val root = g.thunk("double", x)(2 * g.get(x))
+            val group = new g.StandingGroup
+            val h = group.observe(root)
+            assert(h.value().contains(40))
+            g.put(x, 21)
+            group.stabilize()
+            assert(h.value().contains(42))
+            h.release()
+            assert(h.value().isEmpty)
+            assert(g.force(root) == 42)
+          SCALA
+          COURSIER_REPOSITORIES="file://$repo|$COURSIER_REPOSITORIES" scala-cli run Client.scala --server=false
+          echo "Verified Scala Maven artifacts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          if-no-files-found: error
+          path: ${{ runner.temp }}/repository/io/github/adapton/adapton_3/0.2.0/*
