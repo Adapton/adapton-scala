@@ -1,0 +1,25 @@
+name: Registry check
+on:
+  push:
+    branches: [release/registry-v9]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HAS_CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME != '' }}
+          HAS_CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD != '' }}
+          HAS_CENTRAL_TOKEN: ${{ secrets.CENTRAL_TOKEN != '' }}
+          HAS_SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME != '' }}
+          HAS_SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD != '' }}
+          HAS_PGP_SECRET: ${{ secrets.PGP_SECRET != '' }}
+          HAS_PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE != '' }}
+          HAS_GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+          HAS_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE != '' }}
+          HAS_MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME != '' }}
+          HAS_MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD != '' }}
+        run: |
+          env | grep '^HAS_'
+          curl -sSL -o result -w 'HTTP %{http_code}\n' https://repo.maven.apache.org/maven2/io/github/adapton/adapton_3/maven-metadata.xml
+          head -c 400 result
