@@ -129,3 +129,5 @@ checker on the outputs and JSON history. Algorithms adapted from
 Use `new engine.StandingGroup`, `observe`, `value`, `stabilize` and `release`. Read `countsV8` and call `checkpoint(root)` after demand. Observe forces a root before registering it. Stabilization forces live registrations in order, including duplicates. Release affects just one registration. Discard a failed session. Keep published values immutable for settled comparisons.
 
 Run `python3 tests/standing.py ../consensus` after the normal build with the consensus checkout at v9. The driver checks the six v8 count windows and both v9 observer scripts against ordinary demands.
+
+For timing without counters, use `counting = false` with history disabled. Run `python3 tests/v8.py ../consensus` for the settled fixtures and `python3 tests/mixed.py ../consensus` for ordered failures and the shared Problems panel. The mixed checker uses a flat context with one input cell per definition. It checks both programs against fresh answers, and compares histories and counts with ordinary demand on the same graph.
